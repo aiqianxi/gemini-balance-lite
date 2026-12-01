@@ -1,4 +1,15 @@
 {
+  "name": "gemini-balance-lite",
+  "version": "2.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Gemini API proxy / multi-key load balancer for serverless edge runtimes, OpenAI & DeepSeek Harness compatible.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node --test test/*.test.js",
+    "deploy": "wrangler deploy"
+  },
   "devDependencies": {
     "wrangler": "^4.23.0"
   }

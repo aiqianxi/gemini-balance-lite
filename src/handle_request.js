@@ -31,7 +31,7 @@ import {
 } from "./response.js";
 import { handleVerification } from "./verify_keys.js";
 
-export const VERSION = "2.1.0";
+export const VERSION = "2.1.1";
 
 const OPENAI_SUFFIXES = [
   "/chat/completions",

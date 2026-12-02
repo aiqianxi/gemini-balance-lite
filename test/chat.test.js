@@ -108,6 +108,7 @@ test("POST /v1/chat/completions 把 developer 角色、工具与 thinking 转换
     assert.deepEqual(JSON.parse(toolCall.function.arguments), { city: "上海" });
     assert.equal(toolCall.extra_content.google.thought_signature, "SIG-ABC");
     assert.equal(body.usage.total_tokens, 42);
+    assert.equal(body.usage.completion_tokens, 38);
     assert.equal(body.usage.completion_tokens_details.reasoning_tokens, 8);
     assert.equal(body.usage.prompt_tokens_details.cached_tokens, 4);
 

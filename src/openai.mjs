@@ -306,7 +306,10 @@ export function processCompletion(data, model) {
 
 function mapUsage(metadata) {
   const prompt = Number(metadata?.promptTokenCount ?? 0);
-  const completion = Number(metadata?.candidatesTokenCount ?? 0);
+  const thoughts = Number(metadata?.thoughtsTokenCount ?? 0);
+  // OpenAI 的 completion_tokens 包含推理 token，而 Gemini 的
+  // candidatesTokenCount 不含 thoughtsTokenCount，这里对齐语义。
+  const completion = Number(metadata?.candidatesTokenCount ?? 0) + thoughts;
   const usage = {
     prompt_tokens: prompt,
     completion_tokens: completion,
@@ -314,7 +317,6 @@ function mapUsage(metadata) {
   };
   const cached = Number(metadata?.cachedContentTokenCount ?? 0);
   if (cached > 0) usage.prompt_tokens_details = { cached_tokens: cached };
-  const thoughts = Number(metadata?.thoughtsTokenCount ?? 0);
   if (thoughts > 0) usage.completion_tokens_details = { reasoning_tokens: thoughts };
   return usage;
 }

@@ -324,10 +324,11 @@ export function isReasoningModel(model) {
 export function outputTokenLimitFor(model) {
   const id = String(model || "").toLowerCase();
   if (CATALOG_BY_ID.has(id)) return CATALOG_BY_ID.get(id).maxOutputTokens;
-  if (/^gemini-4/.test(id)) return 32768;
   if (/computer-use/.test(id)) return 64000;
   if (/flash-lite-image/.test(id)) return 4096;
-  if (/^gemini-(2\.5|3)/.test(id) || id.startsWith("gemini-flash") || id.startsWith("gemini-pro")) {
+  // 目录未收录的 Gemini 4 模型（例如 gemini-4-neon）输出上限是 65536，
+  // 不能沿用目录里 gemini-4-argon 的 32768。
+  if (/^gemini-(2\.5|3|4)/.test(id) || id.startsWith("gemini-flash") || id.startsWith("gemini-pro")) {
     return 65536;
   }
   return undefined;

@@ -562,3 +562,29 @@ test("Gemini 2.5 的工具调用不带 id，Gemini 3 带 id", async () => {
     fetchMock.restore();
   }
 });
+
+test("未收录的 Gemini 4 模型按 65536 收敛输出上限", async () => {
+  const fetchMock = mockFetch(() =>
+    json({ candidates: [{ index: 0, content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }] }),
+  );
+  try {
+    const response = await handleRequest(
+      new Request("https://proxy.example/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer key" },
+        body: JSON.stringify(
+          chatPayload({ model: "gemini-4-neon", max_completion_tokens: 128000, reasoning_effort: "high" }),
+        ),
+      }),
+    );
+    assert.equal(response.status, 200);
+    const sent = JSON.parse(fetchMock.calls[0].init.body);
+    assert.equal(sent.generationConfig.maxOutputTokens, 65536);
+    assert.deepEqual(sent.generationConfig.thinkingConfig, {
+      includeThoughts: true,
+      thinkingLevel: "HIGH",
+    });
+  } finally {
+    fetchMock.restore();
+  }
+});

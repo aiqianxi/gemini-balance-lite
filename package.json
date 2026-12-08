@@ -1,6 +1,6 @@
 {
   "name": "gemini-balance-lite",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "private": true,
   "type": "module",
   "description": "Gemini API proxy / multi-key load balancer for serverless edge runtimes, OpenAI & DeepSeek Harness compatible.",

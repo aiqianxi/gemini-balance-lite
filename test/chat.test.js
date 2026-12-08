@@ -589,3 +589,77 @@ test("未收录的 Gemini 4 模型按 65536 收敛输出上限", async () => {
     fetchMock.restore();
   }
 });
+
+test("流式请求先返回 SSE 注释，不等上游首字节", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const fetchMock = mockFetch(async () => {
+    await gate;
+    return sse([
+      { candidates: [{ index: 0, content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }] },
+    ]);
+  });
+  try {
+    const startedAt = Date.now();
+    const response = await handleRequest(
+      new Request("https://proxy.example/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer key" },
+        body: JSON.stringify(chatPayload({ stream: true })),
+      }),
+    );
+    assert.equal(response.status, 200);
+    assert.ok(Date.now() - startedAt < 1000, "handleRequest 不应等待上游");
+
+    const reader = response.body.getReader();
+    const first = await reader.read();
+    assert.match(new TextDecoder().decode(first.value), /^: gemini-balance-lite connected/);
+
+    release();
+    const decoder = new TextDecoder();
+    let text = decoder.decode(first.value);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    assert.match(text, /"content":"ok"/);
+    assert.match(text, /data: \[DONE\]/);
+  } finally {
+    fetchMock.restore();
+  }
+});
+
+test("流式上游错误以 SSE error 事件返回", async () => {
+  const fetchMock = mockFetch(() =>
+    json(
+      {
+        error: {
+          message: "API key not valid. Please pass a valid API key.",
+          status: "INVALID_ARGUMENT",
+          code: 400,
+        },
+      },
+      400,
+    ),
+  );
+  try {
+    const response = await handleRequest(
+      new Request("https://proxy.example/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer bad" },
+        body: JSON.stringify(chatPayload({ stream: true })),
+      }),
+    );
+    // 已经以 200 开始流式响应，错误通过 SSE 事件传递。
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.match(text, /"error"/);
+    assert.match(text, /API key not valid/);
+    assert.match(text, /data: \[DONE\]/);
+  } finally {
+    fetchMock.restore();
+  }
+});

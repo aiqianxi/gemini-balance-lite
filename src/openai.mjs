@@ -151,11 +151,17 @@ async function handleCompletions(payload, keys) {
   const url = `${GEMINI_BASE_URL}/${API_VERSION}/models/${encodeURIComponent(model)}:${method}${
     payload.stream ? "?alt=sse" : ""
   }`;
+  if (payload.stream) {
+    // 不要在返回 Response 之前 await 上游：Vercel Edge 要求 25 秒内开始响应，
+    // 而 Gemini 在长上下文/长思考时首字节可能超过这个时间。
+    return streamCompletions(
+      () => postGemini(url, body, keys),
+      model,
+      Boolean(payload.stream_options?.include_usage),
+    );
+  }
   const upstream = await postGemini(url, body, keys);
   if (!upstream.ok) throw await upstreamToHttpError(upstream);
-  if (payload.stream) {
-    return streamCompletions(upstream, model, Boolean(payload.stream_options?.include_usage));
-  }
   return jsonResponse(await jsonCompletion(upstream, model));
 }
 
@@ -341,7 +347,7 @@ function mapFinishReason(reason) {
   }
 }
 
-function streamCompletions(upstream, model, includeUsage) {
+function streamCompletions(startUpstream, model, includeUsage) {
   const id = `chatcmpl-${randomId()}`;
   const created = Math.floor(Date.now() / 1000);
   const encoder = new TextEncoder();
@@ -351,6 +357,65 @@ function streamCompletions(upstream, model, includeUsage) {
       const send = (payload) => {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
       };
+      const sendComment = (text) => {
+        controller.enqueue(encoder.encode(text));
+      };
+
+      // 先写一个 SSE 注释，立刻满足 Vercel Edge 的“25 秒内开始响应”要求。
+      // 注释不是 data 事件，OpenAI 兼容客户端会忽略它。
+      sendComment(": gemini-balance-lite connected\n\n");
+      const keepAlive =
+        typeof setInterval === "function"
+          ? setInterval(() => {
+              try {
+                sendComment(": keep-alive\n\n");
+              } catch {
+                // 客户端已断开；等待主循环清理。
+              }
+            }, 10000)
+          : null;
+
+      let upstream;
+      try {
+        upstream = await startUpstream();
+      } catch (error) {
+        if (keepAlive) clearInterval(keepAlive);
+        console.error("[gemini-balance-lite] 上游请求失败:", error);
+        send({
+          error: {
+            message: error?.message ?? "Failed to reach Gemini",
+            type: "api_error",
+            code: null,
+          },
+        });
+        try {
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+        } catch {
+          // controller 可能已关闭。
+        }
+        return;
+      }
+      if (keepAlive) clearInterval(keepAlive);
+
+      if (!upstream.ok) {
+        const failure = await upstreamToHttpError(upstream);
+        send({
+          error: {
+            message: failure.message,
+            type: failure.type,
+            code: failure.code,
+          },
+        });
+        try {
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+        } catch {
+          // controller 可能已关闭。
+        }
+        return;
+      }
+
       const state = {
         model,
         usage: null,
